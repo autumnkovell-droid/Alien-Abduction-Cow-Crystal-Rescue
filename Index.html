@@ -1,0 +1,1918 @@
+html
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<title>Alien Abduction: Cow & Crystal Rescue</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0;user-select:none}
+body{overflow:hidden;background:#070510;font-family:sans-serif;color:#f5e6c8}
+#hud{position:fixed;top:14px;left:14px;right:14px;display:flex;justify-content:space-between;pointer-events:none;z-index:10}
+.box{background:rgba(12,10,22,.85);border:1px solid #d4af37;border-radius:8px;padding:8px 14px;font-size:14px;font-weight:bold}
+.box span{color:#50fa7b}
+#msg{position:fixed;bottom:75px;left:50%;transform:translateX(-50%);background:rgba(18,12,28,.95);border:2px solid #d4af37;color:#ffd700;padding:12px 20px;border-radius:8px;font-size:15px;text-align:center;max-width:90%;display:none;z-index:15}
+#ui{position:fixed;inset:0;background:rgba(8,6,18,.95);display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;padding:20px;z-index:20}
+#ui h1{font-size:26px;color:#d4af37;margin-bottom:10px}
+#ui p{max-width:460px;font-size:14px;line-height:1.5;color:#d8d0e5;margin-bottom:18px}
+#btn{background:linear-gradient(135deg,#d4af37,#9c1f35);color:#fff;border:0;padding:12px 28px;font-size:17px;font-weight:bold;border-radius:8px;cursor:pointer}
+#aim{position:fixed;top:50%;left:50%;width:20px;height:20px;transform:translate(-50%,-50%);border:2px solid #50fa7b;border-radius:50%;pointer-events:none;z-index:9}
+</style>
+<script type="importmap">
+{"imports":{"three":"https://unpkg.com","three/addons/":"https://unpkg.com"}}
+</script>
+</head>
+<body>
+<div id="hud">
+<div class="box">Wave: <span id="w">1</span> | Score: <span id="s">0</span> | Saved: <span id="v">8</span></div>
+<div class="box">Blaster: <span id="b">Standard</span></div>
+</div>
+<div id="aim"></div>
+<div id="msg"></div>
+<div id="ui">
+<h1>Alien Abduction: Cow & Crystal Rescue</h1>
+<p>Blast saucers before their beams steal your cows and crystals. Green crystals trigger Rapid-Fire; smoky quartz freezes saucers. Shoot the gold Eye of Horus on the right rail for a fortune!</p>
+<button id="btn">Defend the Pasture</button>
+</div>
+<script type="module">
+import * as THREE from 'three';
+import { VRButton } from 'three/addons/webxr/VRButton.js';
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x06040e);
+scene.fog = new THREE.FogExp2(0x090616, 0.018);
+
+const cam = new THREE.PerspectiveCamera(65, innerWidth / innerHeight, 0.1, 200);
+const rig = new THREE.Group();
+rig.position.set(0, 2.2, 11);
+rig.add(cam);
+scene.add(rig);
+
+const ren = new THREE.WebGLRenderer({ antialias: true });
+ren.setSize(innerWidth, innerHeight);
+ren.setPixelRatio(Math.min(devicePixelRatio, 2));
+ren.xr.enabled = true;
+document.body.appendChild(ren.domElement);
+
+if ('xr' in navigator) {
+  navigator.xr.isSessionSupported('immersive-vr').then(ok => {
+    if (ok) document.body.appendChild(VRButton.createButton(ren));
+  }).catch(() => {});
+}
+
+scene.add(new THREE.AmbientLight(0x3a2a5e, 1.5));
+const moon = new THREE.DirectionalLight(0x8be9fd, 1.2);
+moon.position.set(-15, 25, -20);
+scene.add(moon);
+
+const stars = new Float32Array(1500);
+for (let i = 0; i < 1500; i += 3) {
+  stars[i] = (Math.random() - 0.5) * 150;
+  stars[i + 1] = Math.random() * 65 + 8;
+  stars[i + 2] = (Math.random() - 0.5) * 150;
+}
+const sGeo = new THREE.BufferGeometry();
+sGeo.setAttribute('position', new THREE.BufferAttribute(stars, 3));
+scene.add(new THREE.Points(sGeo, new THREE.PointsMaterial({ color: 0xffffff, size: 0.35 })));
+
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(120, 120), new THREE.MeshStandardMaterial({ color: 0x0d1b14 }));
+ground.rotation.x = -Math.PI / 2;
+scene.add(ground);
+
+const pMat = new THREE.MeshStandardMaterial({ color: 0x2b1d16 });
+const floor = new THREE.Mesh(new THREE.BoxGeometry(10, 0.6, 5), pMat);
+floor.position.set(0, 0.3, 11.5);
+const rail = new THREE.Mesh(new THREE.BoxGeometry(10, 0.15, 0.2), pMat);
+rail.position.set(0, 1.35, 9.1);
+scene.add(floor, rail);
+
+const eye = new THREE.Mesh(
+  new THREE.OctahedronGeometry(0.38, 0),
+  new THREE.MeshStandardMaterial({ color: 0xd4af37, emissive: 0xd4af37, emissiveIntensity: 0.85 })
+);
+eye.position.set(4.1, 1.9, 9.1);
+scene.add(eye);
+
+const fortunes = [
+  "Cosmic Truth: Stop second-guessing what your gut already confirmed.",
+  "Shadow Check: What you avoid right now holds your next breakthrough.",
+  "Astral Note: Protect your energy—not everyone belongs in your orbit.",
+  "Oracle Flash: Big shift incoming. Clear the clutter before it lands."
+];
+
+const targets = [], saucers = [], lasers = [];
+
+function addCow(x, z) {
+  const g = new THREE.Group();
+  const m = new THREE.MeshStandardMaterial({ color: 0xf5f5f5 });
+  const body = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.9, 0.8), m);
+  body.position.y = 0.85;
+  const head = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.55, 0.55), m);
+  head.position.set(0.85, 1.15, 0);
+  g.add(body, head);
+  g.position.set(x, 0, z);
+  g.userData = { type: 'cow', by: null, fall: false, ok: true, mesh: body };
+  scene.add(g);
+  targets.push(g);
+}
+
+function addCrystal(x, z, kind) {
+  const col = kind === 'tourmaline' ? 0x50fa7b : 0x9b7ede;
+  const g = new THREE.Group();
+  for (let i = 0; i < 3; i++) {
+    const c = new THREE.Mesh(
+      new THREE.ConeGeometry(0.3, 1.4, 5),
+      new THREE.MeshStandardMaterial({ color: col, emissive: col, emissiveIntensity: 0.7 })
+    );
+    c.position.set((i - 1) * 0.25, 0.7, 0);
+    g.add(c);
+  }
+  g.position.set(x, 0, z);
+  g.userData = { type: 'crystal', kind, by: null, fall: false, ok: true };
+  scene.add(g);
+  targets.push(g);
+}
+
+function resetField() {
+  targets.forEach(t => scene.remove(t));
+  targets.length = 0;
+  addCow(-6.5, -2); addCow(-2.5, -6); addCow(3.2, -5); addCow(7.0, -1.5);
+  addCrystal(-5.0, 2.5, 'tourmaline'); addCrystal(5.2, 2.2, 'tourmaline');
+  addCrystal(-1.8, -1.0, 'smoky'); addCrystal(2.0, 1.2, 'smoky');
+}
+
+function spawnSaucer() {
+  const open = targets.filter(t => t.userData.ok && !t.userData.by && !t.userData.fall);
+  if (!open.length) return;
+  const target = open[Math.floor(Math.random() * open.length)];
+  const s = new THREE.Group();
+  s.add(new THREE.Mesh(
+    new THREE.CylinderGeometry(1.1, 2.1, 0.55, 16),
+    new THREE.MeshStandardMaterial({ color: 0x8892b0, metalness: 0.8, roughness: 0.2 })
+  ));
+  const beam = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.45, 1.5, 8.5, 12, 1, true),
+    new THREE.MeshBasicMaterial({ color: 0x50fa7b, transparent: true, opacity: 0.25, side: THREE.DoubleSide })
+  );
+  beam.position.y = -4.4;
+  beam.visible = false;
+  s.add(beam);
+  s.position.set(Math.random() > 0.5 ? 22 : -22, 8.5, target.position.z);
+  s.userData = { target, beam, hp: wave >= 3 ? 2 : 1, mode: 'move', spd: 5.5 + wave * 0.75 };
+  scene.add(s);
+  saucers.push(s);
+}
+
+const gun = new THREE.Mesh(
+  new THREE.CylinderGeometry(0.06, 0.09, 0.55, 10),
+  new THREE.MeshStandardMaterial({ color: 0xd4af37 })
+);
+gun.rotation.x = Math.PI / 2;
+gun.position.set(0.32, -0.28, -0.55);
+cam.add(gun);
+
+const c1 = ren.xr.getController(0), c2 = ren.xr.getController(1);
+c1.addEventListener('selectstart', () => fireVR(c1));
+c2.addEventListener('selectstart', () => fireVR(c2));
+rig.add(c1, c2);
+
+let run = false, score = 0, wave = 1, wT = 0, sT = 0, rT = 0, fT = 0, last = 0, greenCow = false;
+const wEl = document.getElementById('w'), sEl = document.getElementById('s'), vEl = document.getElementById('v');
+const bEl = document.getElementById('b'), msgEl = document.getElementById('msg'), ui = document.getElementById('ui');
+
+function toast(txt) {
+  msgEl.textContent = txt;
+  msgEl.style.display = 'block';
+  clearTimeout(msgEl._t);
+  msgEl._t = setTimeout(() => msgEl.style.display = 'none', 4000);
+}
+
+function shoot(orig, dir) {
+  const now = performance.now();
+  if (now - last < (rT > 0 ? 110 : 260)) return;
+  last = now;
+  const b = new THREE.Mesh(
+    new THREE.SphereGeometry(0.18, 8, 8),
+    new THREE.MeshBasicMaterial({ color: rT > 0 ? 0x50fa7b : 0xff5555 })
+  );
+  b.position.copy(orig);
+  b.userData = { vel: dir.clone().normalize().multiplyScalar(55), life: 1.6 };
+  scene.add(b);
+  lasers.push(b);
+}
+
+function fireVR(c) {
+  if (!run) return;
+  const o = new THREE.Vector3(), d = new THREE.Vector3(0, 0, -1);
+  c.getWorldPosition(o);
+  d.applyQuaternion(c.getWorldQuaternion(new THREE.Quaternion()));
+  shoot(o, d);
+}
+
+let yaw = 0, pitch = -0.1, drag = false, px = 0, py = 0;
+addEventListener('pointerdown', e => {
+  if (!run || ren.xr.isPresenting) return;
+  drag = true; px = e.clientX; py = e.clientY;
+  const ray = new THREE.Raycaster();
+  ray.setFromCamera(new THREE.Vector2((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1), cam);
+  const o = new THREE.Vector3();
+  gun.getWorldPosition(o);
+  shoot(o, ray.ray.direction);
+});
+addEventListener('pointermove', e => {
+  if (!run || !drag || ren.xr.isPresenting) return;
+  yaw = Math.max(-1.1, Math.min(1.1, yaw - (e.clientX - px) * 0.004));
+  pitch = Math.max(-0.55, Math.min(0.65, pitch - (e.clientY - py) * 0.004));
+  cam.rotation.order = 'YXZ';
+  cam.rotation.y = yaw;
+  cam.rotation.x = pitch;
+  px = e.clientX; py = e.clientY;
+});
+addEventListener('pointerup', () => drag = false);
+
+document.getElementById('btn').addEventListener('click', () => {
+  score = 0; wave = 1; wT = 0; sT = 1; rT = 0; fT = 0;
+  saucers.forEach(s => scene.remove(s));
+  saucers.length = 0;
+  resetField();
+  ui.style.display = 'none';
+  run = true;
+});
+
+const clk = new THREE.Clock();
+ren.setAnimationLoop(() => {
+  const dt = Math.min(clk.getDelta(), 0.05);
+  eye.rotation.y += dt * 1.5;
+
+  if (run) {
+    wT += dt;
+    if (wT >= 30) { wT = 0; wave++; }
+    if (rT > 0) rT = Math.max(0, rT - dt);
+    if (fT > 0) fT = Math.max(0, fT - dt);
+    sT -= dt;
+    if (sT <= 0) { spawnSaucer(); sT = Math.max(1.3, 3.4 - wave * 0.3); }
+
+    const ts = fT > 0 ? 0.15 : 1;
+Use code with caution.
+for (let i = saucers.length - 1; i >= 0; i--) {
+const s = saucers[i], d = s.userData, t = d.target;
+s.rotation.y += dt * 2.5 * ts;
+if (!t || !t.userData.ok) { scene.remove(s); saucers.splice(i, 1); continue; }
+if (d.mode === 'move') {
+const dx = t.position.x - s.position.x;
+if (Math.abs(dx) > 0.2) s.position.x += Math.sign(dx) * d.spd * dt * ts;
+else { s.position.x = t.position.x; d.mode = 'beam'; d.beam.visible = true; t.userData.by = s; }
+} else {
+t.position.y += (1.6 + wave * 0.25) * dt * ts;
+if (t.position.y >= s.position.y - 0.8) {
+t.userData.ok = false; t.visible = false;
+scene.remove(s); saucers.splice(i, 1);
+}
+}
+}
+targets.forEach(t => {
+if (t.userData.fall && t.userData.ok) {
+t.position.y = Math.max(0, t.position.y - 5.5 * dt);
+if (t.position.y === 0) {
+t.userData.fall = false;
+score += 100;
+if (t.userData.type === 'crystal') {
+if (t.userData.kind === 'tourmaline') { rT = 8; toast('Green Tourmaline Saved: Rapid-Fire!'); }
+else { fT = 6; toast('Smoky Quartz Saved: Time Freeze!'); }
+}
+}
+}
+});
+for (let i = lasers.length - 1; i >= 0; i--) {
+const b = lasers[i];
+b.position.addScaledVector(b.userData.vel, dt);
+b.userData.life -= dt;
+let hit = false;
+if (b.position.distanceTo(eye.position) < 0.75) {
+hit = true;
+toast(fortunes[Math.floor(Math.random() * fortunes.length)]);
+if (!greenCow) {
+greenCow = true;
+targets.forEach(t => { if (t.userData.type === 'cow') t.userData.mesh.material.color.setHex(0x50fa7b); });
+}
+}
+for (let j = saucers.length - 1; j >= 0 && !hit; j--) {
+const s = saucers[j];
+if (b.position.distanceTo(s.position) < 2.2) {
+hit = true; s.userData.hp--;
+if (s.userData.hp <= 0) {
+if (s.userData.target && s.userData.target.userData.by === s) {
+s.userData.target.userData.by = null;
+s.userData.target.userData.fall = true;
+}
+score += 250; scene.remove(s); saucers.splice(j, 1);
+}
+}
+}
+if (hit || b.userData.life <= 0) { scene.remove(b); lasers.splice(i, 1); }
+}
+const alive = targets.filter(t => t.userData.ok).length;
+wEl.textContent = wave; sEl.textContent = score; vEl.textContent = alive;
+bEl.textContent = fT > 0 ? 'TIME FREEZE' : (rT > 0 ? 'RAPID-FIRE' : 'Standard');
+if (alive === 0) {
+run = false;
+ui.querySelector('h1').textContent = 'Pasture Abducted!';
+ui.querySelector('p').innerHTML = Wave ${wave} | Final Score: ${score};
+document.getElementById('btn').textContent = 'Play Again';
+ui.style.display = 'flex';
+}
+}
+ren.render(scene, cam);
+});
+addEventListener('resize', () => {
+cam.aspect = innerWidth / innerHeight;
+cam.updateProjectionMatrix();
+ren.setSize(innerWidth, innerHeight);
+});
+
+
+
+<FollowUp>
+Once you paste that into GitHub or CodePen on your Quest browser and test it out, let me know:
+* **If it loaded cleanly** on VIVERSE
+* **Any tweaks** you want to add (like sound effects, custom music, or tougher saucer waves)
+</FollowUp>
+Just send me the code without it being in a box because it keeps haffing it up So it was just easier if you just put it as a text message, Can you do that
+4:52 PM
+Here is the complete code as plain text without a code box, with working Three.js r160 CDN links so you can select and copy it all in one piece on your Quest browser:
+Alien Abduction: Cow & Crystal Rescue
+
+*{box-sizing:border-box;margin:0;padding:0;user-select:none}
+body{overflow:hidden;background:#070510;font-family:sans-serif;color:#f5e6c8}
+#hud{position:fixed;top:14px;left:14px;right:14px;display:flex;justify-content:space-between;pointer-events:none;z-index:10}
+.box{background:rgba(12,10,22,.85);border:1px solid #d4af37;border-radius:8px;padding:8px 14px;font-size:14px;font-weight:bold}
+.box span{color:#50fa7b}
+#msg{position:fixed;bottom:75px;left:50%;transform:translateX(-50%);background:rgba(18,12,28,.95);border:2px solid #d4af37;color:#ffd700;padding:12px 20px;border-radius:8px;font-size:15px;text-align:center;max-width:90%;display:none;z-index:15}
+#ui{position:fixed;inset:0;background:rgba(8,6,18,.95);display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;padding:20px;z-index:20}
+#ui h1{font-size:26px;color:#d4af37;margin-bottom:10px}
+#ui p{max-width:460px;font-size:14px;line-height:1.5;color:#d8d0e5;margin-bottom:18px}
+#btn{background:linear-gradient(135deg,#d4af37,#9c1f35);color:#fff;border:0;padding:12px 28px;font-size:17px;font-weight:bold;border-radius:8px;cursor:pointer}
+#aim{position:fixed;top:50%;left:50%;width:20px;height:20px;transform:translate(-50%,-50%);border:2px solid #50fa7b;border-radius:50%;pointer-events:none;z-index:9}
+
+
+{"imports":{"three":"unpkg.com","three/addons/":"unpkg.com"}}
+
+
+
+
+Wave: 1 | Score: 0 | Saved: 8
+Blaster: Standard
+
+
+
+
+Alien Abduction: Cow & Crystal Rescue
+Blast saucers before their beams steal your cows and crystals. Green crystals trigger Rapid-Fire; smoky quartz freezes saucers. Shoot the gold Eye of Horus on the right rail for a fortune!
+Defend the Pasture
+
+
+import * as THREE from 'three';
+import { VRButton } from 'three/addons/webxr/VRButton.js';
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x06040e);
+scene.fog = new THREE.FogExp2(0x090616, 0.018);
+const cam = new THREE.PerspectiveCamera(65, innerWidth / innerHeight, 0.1, 200);
+const rig = new THREE.Group();
+rig.position.set(0, 2.2, 11);
+rig.add(cam);
+scene.add(rig);
+const ren = new THREE.WebGLRenderer({ antialias: true });
+ren.setSize(innerWidth, innerHeight);
+ren.setPixelRatio(Math.min(devicePixelRatio, 2));
+ren.xr.enabled = true;
+document.body.appendChild(ren.domElement);
+if ('xr' in navigator) {
+navigator.xr.isSessionSupported('immersive-vr').then(ok => {
+if (ok) document.body.appendChild(VRButton.createButton(ren));
+}).catch(() => {});
+}
+scene.add(new THREE.AmbientLight(0x3a2a5e, 1.5));
+const moon = new THREE.DirectionalLight(0x8be9fd, 1.2);
+moon.position.set(-15, 25, -20);
+scene.add(moon);
+const stars = new Float32Array(1500);
+for (let i = 0; i < 1500; i += 3) {
+stars[i] = (Math.random() - 0.5) * 150;
+stars[i + 1] = Math.random() * 65 + 8;
+stars[i + 2] = (Math.random() - 0.5) * 150;
+}
+const sGeo = new THREE.BufferGeometry();
+sGeo.setAttribute('position', new THREE.BufferAttribute(stars, 3));
+scene.add(new THREE.Points(sGeo, new THREE.PointsMaterial({ color: 0xffffff, size: 0.35 })));
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(120, 120), new THREE.MeshStandardMaterial({ color: 0x0d1b14 }));
+ground.rotation.x = -Math.PI / 2;
+scene.add(ground);
+const pMat = new THREE.MeshStandardMaterial({ color: 0x2b1d16 });
+const floor = new THREE.Mesh(new THREE.BoxGeometry(10, 0.6, 5), pMat);
+floor.position.set(0, 0.3, 11.5);
+const rail = new THREE.Mesh(new THREE.BoxGeometry(10, 0.15, 0.2), pMat);
+rail.position.set(0, 1.35, 9.1);
+scene.add(floor, rail);
+const eye = new THREE.Mesh(
+new THREE.OctahedronGeometry(0.38, 0),
+new THREE.MeshStandardMaterial({ color: 0xd4af37, emissive: 0xd4af37, emissiveIntensity: 0.85 })
+);
+eye.position.set(4.1, 1.9, 9.1);
+scene.add(eye);
+const fortunes = [
+"Cosmic Truth: Stop second-guessing what your gut already confirmed.",
+"Shadow Check: What you avoid right now holds your next breakthrough.",
+"Astral Note: Protect your energy—not everyone belongs in your orbit.",
+"Oracle Flash: Big shift incoming. Clear the clutter before it lands."
+];
+const targets = [], saucers = [], lasers = [];
+function addCow(x, z) {
+const g = new THREE.Group();
+const m = new THREE.MeshStandardMaterial({ color: 0xf5f5f5 });
+const body = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.9, 0.8), m);
+body.position.y = 0.85;
+const head = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.55, 0.55), m);
+head.position.set(0.85, 1.15, 0);
+g.add(body, head);
+g.position.set(x, 0, z);
+g.userData = { type: 'cow', by: null, fall: false, ok: true, mesh: body };
+scene.add(g);
+targets.push(g);
+}
+function addCrystal(x, z, kind) {
+const col = kind === 'tourmaline' ? 0x50fa7b : 0x9b7ede;
+const g = new THREE.Group();
+for (let i = 0; i < 3; i++) {
+const c = new THREE.Mesh(
+new THREE.ConeGeometry(0.3, 1.4, 5),
+new THREE.MeshStandardMaterial({ color: col, emissive: col, emissiveIntensity: 0.7 })
+);
+c.position.set((i - 1) * 0.25, 0.7, 0);
+g.add(c);
+}
+g.position.set(x, 0, z);
+g.userData = { type: 'crystal', kind, by: null, fall: false, ok: true };
+scene.add(g);
+targets.push(g);
+}
+function resetField() {
+targets.forEach(t => scene.remove(t));
+targets.length = 0;
+addCow(-6.5, -2); addCow(-2.5, -6); addCow(3.2, -5); addCow(7.0, -1.5);
+addCrystal(-5.0, 2.5, 'tourmaline'); addCrystal(5.2, 2.2, 'tourmaline');
+addCrystal(-1.8, -1.0, 'smoky'); addCrystal(2.0, 1.2, 'smoky');
+}
+function spawnSaucer() {
+const open = targets.filter(t => t.userData.ok && !t.userData.by && !t.userData.fall);
+if (!open.length) return;
+const target = open[Math.floor(Math.random() * open.length)];
+const s = new THREE.Group();
+s.add(new THREE.Mesh(
+new THREE.CylinderGeometry(1.1, 2.1, 0.55, 16),
+new THREE.MeshStandardMaterial({ color: 0x8892b0, metalness: 0.8, roughness: 0.2 })
+));
+const beam = new THREE.Mesh(
+new THREE.CylinderGeometry(0.45, 1.5, 8.5, 12, 1, true),
+new THREE.MeshBasicMaterial({ color: 0x50fa7b, transparent: true, opacity: 0.25, side: THREE.DoubleSide })
+);
+beam.position.y = -4.4;
+beam.visible = false;
+s.add(beam);
+s.position.set(Math.random() > 0.5 ? 22 : -22, 8.5, target.position.z);
+s.userData = { target, beam, hp: wave >= 3 ? 2 : 1, mode: 'move', spd: 5.5 + wave * 0.75 };
+scene.add(s);
+saucers.push(s);
+}
+const gun = new THREE.Mesh(
+new THREE.CylinderGeometry(0.06, 0.09, 0.55, 10),
+new THREE.MeshStandardMaterial({ color: 0xd4af37 })
+);
+gun.rotation.x = Math.PI / 2;
+gun.position.set(0.32, -0.28, -0.55);
+cam.add(gun);
+const c1 = ren.xr.getController(0), c2 = ren.xr.getController(1);
+c1.addEventListener('selectstart', () => fireVR(c1));
+c2.addEventListener('selectstart', () => fireVR(c2));
+rig.add(c1, c2);
+let run = false, score = 0, wave = 1, wT = 0, sT = 0, rT = 0, fT = 0, last = 0, greenCow = false;
+const wEl = document.getElementById('w'), sEl = document.getElementById('s'), vEl = document.getElementById('v');
+const bEl = document.getElementById('b'), msgEl = document.getElementById('msg'), ui = document.getElementById('ui');
+function toast(txt) {
+msgEl.textContent = txt;
+msgEl.style.display = 'block';
+clearTimeout(msgEl._t);
+msgEl._t = setTimeout(() => msgEl.style.display = 'none', 4000);
+}
+function shoot(orig, dir) {
+const now = performance.now();
+if (now - last < (rT > 0 ? 110 : 260)) return;
+last = now;
+const b = new THREE.Mesh(
+new THREE.SphereGeometry(0.18, 8, 8),
+new THREE.MeshBasicMaterial({ color: rT > 0 ? 0x50fa7b : 0xff5555 })
+);
+b.position.copy(orig);
+b.userData = { vel: dir.clone().normalize().multiplyScalar(55), life: 1.6 };
+scene.add(b);
+lasers.push(b);
+}
+function fireVR(c) {
+if (!run) return;
+const o = new THREE.Vector3(), d = new THREE.Vector3(0, 0, -1);
+c.getWorldPosition(o);
+d.applyQuaternion(c.getWorldQuaternion(new THREE.Quaternion()));
+shoot(o, d);
+}
+let yaw = 0, pitch = -0.1, drag = false, px = 0, py = 0;
+addEventListener('pointerdown', e => {
+if (!run || ren.xr.isPresenting) return;
+drag = true; px = e.clientX; py = e.clientY;
+const ray = new THREE.Raycaster();
+ray.setFromCamera(new THREE.Vector2((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1), cam);
+const o = new THREE.Vector3();
+gun.getWorldPosition(o);
+shoot(o, ray.ray.direction);
+});
+addEventListener('pointermove', e => {
+if (!run || !drag || ren.xr.isPresenting) return;
+yaw = Math.max(-1.1, Math.min(1.1, yaw - (e.clientX - px) * 0.004));
+pitch = Math.max(-0.55, Math.min(0.65, pitch - (e.clientY - py) * 0.004));
+cam.rotation.order = 'YXZ';
+cam.rotation.y = yaw;
+cam.rotation.x = pitch;
+px = e.clientX; py = e.clientY;
+});
+addEventListener('pointerup', () => drag = false);
+document.getElementById('btn').addEventListener('click', () => {
+score = 0; wave = 1; wT = 0; sT = 1; rT = 0; fT = 0;
+saucers.forEach(s => scene.remove(s));
+saucers.length = 0;
+resetField();
+ui.style.display = 'none';
+run = true;
+});
+const clk = new THREE.Clock();
+ren.setAnimationLoop(() => {
+const dt = Math.min(clk.getDelta(), 0.05);
+eye.rotation.y += dt * 1.5;
+if (run) {
+wT += dt;
+if (wT >= 30) { wT = 0; wave++; }
+if (rT > 0) rT = Math.max(0, rT - dt);
+if (fT > 0) fT = Math.max(0, fT - dt);
+sT -= dt;
+if (sT <= 0) { spawnSaucer(); sT = Math.max(1.3, 3.4 - wave * 0.3); }
+const ts = fT > 0 ? 0.15 : 1;
+for (let i = saucers.length - 1; i >= 0; i--) {
+const s = saucers[i], d = s.userData, t = d.target;
+s.rotation.y += dt * 2.5 * ts;
+if (!t || !t.userData.ok) { scene.remove(s); saucers.splice(i, 1); continue; }
+if (d.mode === 'move') {
+const dx = t.position.x - s.position.x;
+if (Math.abs(dx) > 0.2) s.position.x += Math.sign(dx) * d.spd * dt * ts;
+else { s.position.x = t.position.x; d.mode = 'beam'; d.beam.visible = true; t.userData.by = s; }
+} else {
+t.position.y += (1.6 + wave * 0.25) * dt * ts;
+if (t.position.y >= s.position.y - 0.8) {
+t.userData.ok = false; t.visible = false;
+scene.remove(s); saucers.splice(i, 1);
+}
+}
+}
+targets.forEach(t => {
+if (t.userData.fall && t.userData.ok) {
+t.position.y = Math.max(0, t.position.y - 5.5 * dt);
+if (t.position.y === 0) {
+t.userData.fall = false;
+score += 100;
+if (t.userData.type === 'crystal') {
+if (t.userData.kind === 'tourmaline') { rT = 8; toast('Green Tourmaline Saved: Rapid-Fire!'); }
+else { fT = 6; toast('Smoky Quartz Saved: Time Freeze!'); }
+}
+}
+}
+});
+for (let i = lasers.length - 1; i >= 0; i--) {
+const b = lasers[i];
+b.position.addScaledVector(b.userData.vel, dt);
+b.userData.life -= dt;
+let hit = false;
+if (b.position.distanceTo(eye.position) < 0.75) {
+hit = true;
+toast(fortunes[Math.floor(Math.random() * fortunes.length)]);
+if (!greenCow) {
+greenCow = true;
+targets.forEach(t => { if (t.userData.type === 'cow') t.userData.mesh.material.color.setHex(0x50fa7b); });
+}
+}
+for (let j = saucers.length - 1; j >= 0 && !hit; j--) {
+const s = saucers[j];
+if (b.position.distanceTo(s.position) < 2.2) {
+hit = true; s.userData.hp--;
+if (s.userData.hp <= 0) {
+if (s.userData.target && s.userData.target.userData.by === s) {
+s.userData.target.userData.by = null;
+s.userData.target.userData.fall = true;
+}
+score += 250; scene.remove(s); saucers.splice(j, 1);
+}
+}
+}
+if (hit || b.userData.life <= 0) { scene.remove(b); lasers.splice(i, 1); }
+}
+const alive = targets.filter(t => t.userData.ok).length;
+wEl.textContent = wave; sEl.textContent = score; vEl.textContent = alive;
+bEl.textContent = fT > 0 ? 'TIME FREEZE' : (rT > 0 ? 'RAPID-FIRE' : 'Standard');
+if (alive === 0) {
+run = false;
+ui.querySelector('h1').textContent = 'Pasture Abducted!';
+ui.querySelector('p').innerHTML = Wave ${wave} | Final Score: ${score};
+document.getElementById('btn').textContent = 'Play Again';
+ui.style.display = 'flex';
+}
+}
+ren.render(scene, cam);
+});
+addEventListener('resize', () => {
+cam.aspect = innerWidth / innerHeight;
+cam.updateProjectionMatrix();
+ren.setSize(innerWidth, innerHeight);
+});html
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<title>Alien Abduction: Cow & Crystal Rescue</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0;user-select:none}
+body{overflow:hidden;background:#070510;font-family:sans-serif;color:#f5e6c8}
+#hud{position:fixed;top:14px;left:14px;right:14px;display:flex;justify-content:space-between;pointer-events:none;z-index:10}
+.box{background:rgba(12,10,22,.85);border:1px solid #d4af37;border-radius:8px;padding:8px 14px;font-size:14px;font-weight:bold}
+.box span{color:#50fa7b}
+#msg{position:fixed;bottom:75px;left:50%;transform:translateX(-50%);background:rgba(18,12,28,.95);border:2px solid #d4af37;color:#ffd700;padding:12px 20px;border-radius:8px;font-size:15px;text-align:center;max-width:90%;display:none;z-index:15}
+#ui{position:fixed;inset:0;background:rgba(8,6,18,.95);display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;padding:20px;z-index:20}
+#ui h1{font-size:26px;color:#d4af37;margin-bottom:10px}
+#ui p{max-width:460px;font-size:14px;line-height:1.5;color:#d8d0e5;margin-bottom:18px}
+#btn{background:linear-gradient(135deg,#d4af37,#9c1f35);color:#fff;border:0;padding:12px 28px;font-size:17px;font-weight:bold;border-radius:8px;cursor:pointer}
+#aim{position:fixed;top:50%;left:50%;width:20px;height:20px;transform:translate(-50%,-50%);border:2px solid #50fa7b;border-radius:50%;pointer-events:none;z-index:9}
+</style>
+<script type="importmap">
+{"imports":{"three":"https://unpkg.com","three/addons/":"https://unpkg.com"}}
+</script>
+</head>
+<body>
+<div id="hud">
+<div class="box">Wave: <span id="w">1</span> | Score: <span id="s">0</span> | Saved: <span id="v">8</span></div>
+<div class="box">Blaster: <span id="b">Standard</span></div>
+</div>
+<div id="aim"></div>
+<div id="msg"></div>
+<div id="ui">
+<h1>Alien Abduction: Cow & Crystal Rescue</h1>
+<p>Blast saucers before their beams steal your cows and crystals. Green crystals trigger Rapid-Fire; smoky quartz freezes saucers. Shoot the gold Eye of Horus on the right rail for a fortune!</p>
+<button id="btn">Defend the Pasture</button>
+</div>
+<script type="module">
+import * as THREE from 'three';
+import { VRButton } from 'three/addons/webxr/VRButton.js';
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x06040e);
+scene.fog = new THREE.FogExp2(0x090616, 0.018);
+
+const cam = new THREE.PerspectiveCamera(65, innerWidth / innerHeight, 0.1, 200);
+const rig = new THREE.Group();
+rig.position.set(0, 2.2, 11);
+rig.add(cam);
+scene.add(rig);
+
+const ren = new THREE.WebGLRenderer({ antialias: true });
+ren.setSize(innerWidth, innerHeight);
+ren.setPixelRatio(Math.min(devicePixelRatio, 2));
+ren.xr.enabled = true;
+document.body.appendChild(ren.domElement);
+
+if ('xr' in navigator) {
+  navigator.xr.isSessionSupported('immersive-vr').then(ok => {
+    if (ok) document.body.appendChild(VRButton.createButton(ren));
+  }).catch(() => {});
+}
+
+scene.add(new THREE.AmbientLight(0x3a2a5e, 1.5));
+const moon = new THREE.DirectionalLight(0x8be9fd, 1.2);
+moon.position.set(-15, 25, -20);
+scene.add(moon);
+
+const stars = new Float32Array(1500);
+for (let i = 0; i < 1500; i += 3) {
+  stars[i] = (Math.random() - 0.5) * 150;
+  stars[i + 1] = Math.random() * 65 + 8;
+  stars[i + 2] = (Math.random() - 0.5) * 150;
+}
+const sGeo = new THREE.BufferGeometry();
+sGeo.setAttribute('position', new THREE.BufferAttribute(stars, 3));
+scene.add(new THREE.Points(sGeo, new THREE.PointsMaterial({ color: 0xffffff, size: 0.35 })));
+
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(120, 120), new THREE.MeshStandardMaterial({ color: 0x0d1b14 }));
+ground.rotation.x = -Math.PI / 2;
+scene.add(ground);
+
+const pMat = new THREE.MeshStandardMaterial({ color: 0x2b1d16 });
+const floor = new THREE.Mesh(new THREE.BoxGeometry(10, 0.6, 5), pMat);
+floor.position.set(0, 0.3, 11.5);
+const rail = new THREE.Mesh(new THREE.BoxGeometry(10, 0.15, 0.2), pMat);
+rail.position.set(0, 1.35, 9.1);
+scene.add(floor, rail);
+
+const eye = new THREE.Mesh(
+  new THREE.OctahedronGeometry(0.38, 0),
+  new THREE.MeshStandardMaterial({ color: 0xd4af37, emissive: 0xd4af37, emissiveIntensity: 0.85 })
+);
+eye.position.set(4.1, 1.9, 9.1);
+scene.add(eye);
+
+const fortunes = [
+  "Cosmic Truth: Stop second-guessing what your gut already confirmed.",
+  "Shadow Check: What you avoid right now holds your next breakthrough.",
+  "Astral Note: Protect your energy—not everyone belongs in your orbit.",
+  "Oracle Flash: Big shift incoming. Clear the clutter before it lands."
+];
+
+const targets = [], saucers = [], lasers = [];
+
+function addCow(x, z) {
+  const g = new THREE.Group();
+  const m = new THREE.MeshStandardMaterial({ color: 0xf5f5f5 });
+  const body = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.9, 0.8), m);
+  body.position.y = 0.85;
+  const head = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.55, 0.55), m);
+  head.position.set(0.85, 1.15, 0);
+  g.add(body, head);
+  g.position.set(x, 0, z);
+  g.userData = { type: 'cow', by: null, fall: false, ok: true, mesh: body };
+  scene.add(g);
+  targets.push(g);
+}
+
+function addCrystal(x, z, kind) {
+  const col = kind === 'tourmaline' ? 0x50fa7b : 0x9b7ede;
+  const g = new THREE.Group();
+  for (let i = 0; i < 3; i++) {
+    const c = new THREE.Mesh(
+      new THREE.ConeGeometry(0.3, 1.4, 5),
+      new THREE.MeshStandardMaterial({ color: col, emissive: col, emissiveIntensity: 0.7 })
+    );
+    c.position.set((i - 1) * 0.25, 0.7, 0);
+    g.add(c);
+  }
+  g.position.set(x, 0, z);
+  g.userData = { type: 'crystal', kind, by: null, fall: false, ok: true };
+  scene.add(g);
+  targets.push(g);
+}
+
+function resetField() {
+  targets.forEach(t => scene.remove(t));
+  targets.length = 0;
+  addCow(-6.5, -2); addCow(-2.5, -6); addCow(3.2, -5); addCow(7.0, -1.5);
+  addCrystal(-5.0, 2.5, 'tourmaline'); addCrystal(5.2, 2.2, 'tourmaline');
+  addCrystal(-1.8, -1.0, 'smoky'); addCrystal(2.0, 1.2, 'smoky');
+}
+
+function spawnSaucer() {
+  const open = targets.filter(t => t.userData.ok && !t.userData.by && !t.userData.fall);
+  if (!open.length) return;
+  const target = open[Math.floor(Math.random() * open.length)];
+  const s = new THREE.Group();
+  s.add(new THREE.Mesh(
+    new THREE.CylinderGeometry(1.1, 2.1, 0.55, 16),
+    new THREE.MeshStandardMaterial({ color: 0x8892b0, metalness: 0.8, roughness: 0.2 })
+  ));
+  const beam = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.45, 1.5, 8.5, 12, 1, true),
+    new THREE.MeshBasicMaterial({ color: 0x50fa7b, transparent: true, opacity: 0.25, side: THREE.DoubleSide })
+  );
+  beam.position.y = -4.4;
+  beam.visible = false;
+  s.add(beam);
+  s.position.set(Math.random() > 0.5 ? 22 : -22, 8.5, target.position.z);
+  s.userData = { target, beam, hp: wave >= 3 ? 2 : 1, mode: 'move', spd: 5.5 + wave * 0.75 };
+  scene.add(s);
+  saucers.push(s);
+}
+
+const gun = new THREE.Mesh(
+  new THREE.CylinderGeometry(0.06, 0.09, 0.55, 10),
+  new THREE.MeshStandardMaterial({ color: 0xd4af37 })
+);
+gun.rotation.x = Math.PI / 2;
+gun.position.set(0.32, -0.28, -0.55);
+cam.add(gun);
+
+const c1 = ren.xr.getController(0), c2 = ren.xr.getController(1);
+c1.addEventListener('selectstart', () => fireVR(c1));
+c2.addEventListener('selectstart', () => fireVR(c2));
+rig.add(c1, c2);
+
+let run = false, score = 0, wave = 1, wT = 0, sT = 0, rT = 0, fT = 0, last = 0, greenCow = false;
+const wEl = document.getElementById('w'), sEl = document.getElementById('s'), vEl = document.getElementById('v');
+const bEl = document.getElementById('b'), msgEl = document.getElementById('msg'), ui = document.getElementById('ui');
+
+function toast(txt) {
+  msgEl.textContent = txt;
+  msgEl.style.display = 'block';
+  clearTimeout(msgEl._t);
+  msgEl._t = setTimeout(() => msgEl.style.display = 'none', 4000);
+}
+
+function shoot(orig, dir) {
+  const now = performance.now();
+  if (now - last < (rT > 0 ? 110 : 260)) return;
+  last = now;
+  const b = new THREE.Mesh(
+    new THREE.SphereGeometry(0.18, 8, 8),
+    new THREE.MeshBasicMaterial({ color: rT > 0 ? 0x50fa7b : 0xff5555 })
+  );
+  b.position.copy(orig);
+  b.userData = { vel: dir.clone().normalize().multiplyScalar(55), life: 1.6 };
+  scene.add(b);
+  lasers.push(b);
+}
+
+function fireVR(c) {
+  if (!run) return;
+  const o = new THREE.Vector3(), d = new THREE.Vector3(0, 0, -1);
+  c.getWorldPosition(o);
+  d.applyQuaternion(c.getWorldQuaternion(new THREE.Quaternion()));
+  shoot(o, d);
+}
+
+let yaw = 0, pitch = -0.1, drag = false, px = 0, py = 0;
+addEventListener('pointerdown', e => {
+  if (!run || ren.xr.isPresenting) return;
+  drag = true; px = e.clientX; py = e.clientY;
+  const ray = new THREE.Raycaster();
+  ray.setFromCamera(new THREE.Vector2((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1), cam);
+  const o = new THREE.Vector3();
+  gun.getWorldPosition(o);
+  shoot(o, ray.ray.direction);
+});
+addEventListener('pointermove', e => {
+  if (!run || !drag || ren.xr.isPresenting) return;
+  yaw = Math.max(-1.1, Math.min(1.1, yaw - (e.clientX - px) * 0.004));
+  pitch = Math.max(-0.55, Math.min(0.65, pitch - (e.clientY - py) * 0.004));
+  cam.rotation.order = 'YXZ';
+  cam.rotation.y = yaw;
+  cam.rotation.x = pitch;
+  px = e.clientX; py = e.clientY;
+});
+addEventListener('pointerup', () => drag = false);
+
+document.getElementById('btn').addEventListener('click', () => {
+  score = 0; wave = 1; wT = 0; sT = 1; rT = 0; fT = 0;
+  saucers.forEach(s => scene.remove(s));
+  saucers.length = 0;
+  resetField();
+  ui.style.display = 'none';
+  run = true;
+});
+
+const clk = new THREE.Clock();
+ren.setAnimationLoop(() => {
+  const dt = Math.min(clk.getDelta(), 0.05);
+  eye.rotation.y += dt * 1.5;
+
+  if (run) {
+    wT += dt;
+    if (wT >= 30) { wT = 0; wave++; }
+    if (rT > 0) rT = Math.max(0, rT - dt);
+    if (fT > 0) fT = Math.max(0, fT - dt);
+    sT -= dt;
+    if (sT <= 0) { spawnSaucer(); sT = Math.max(1.3, 3.4 - wave * 0.3); }
+
+    const ts = fT > 0 ? 0.15 : 1;
+Use code with caution.
+for (let i = saucers.length - 1; i >= 0; i--) {
+const s = saucers[i], d = s.userData, t = d.target;
+s.rotation.y += dt * 2.5 * ts;
+if (!t || !t.userData.ok) { scene.remove(s); saucers.splice(i, 1); continue; }
+if (d.mode === 'move') {
+const dx = t.position.x - s.position.x;
+if (Math.abs(dx) > 0.2) s.position.x += Math.sign(dx) * d.spd * dt * ts;
+else { s.position.x = t.position.x; d.mode = 'beam'; d.beam.visible = true; t.userData.by = s; }
+} else {
+t.position.y += (1.6 + wave * 0.25) * dt * ts;
+if (t.position.y >= s.position.y - 0.8) {
+t.userData.ok = false; t.visible = false;
+scene.remove(s); saucers.splice(i, 1);
+}
+}
+}
+targets.forEach(t => {
+if (t.userData.fall && t.userData.ok) {
+t.position.y = Math.max(0, t.position.y - 5.5 * dt);
+if (t.position.y === 0) {
+t.userData.fall = false;
+score += 100;
+if (t.userData.type === 'crystal') {
+if (t.userData.kind === 'tourmaline') { rT = 8; toast('Green Tourmaline Saved: Rapid-Fire!'); }
+else { fT = 6; toast('Smoky Quartz Saved: Time Freeze!'); }
+}
+}
+}
+});
+for (let i = lasers.length - 1; i >= 0; i--) {
+const b = lasers[i];
+b.position.addScaledVector(b.userData.vel, dt);
+b.userData.life -= dt;
+let hit = false;
+if (b.position.distanceTo(eye.position) < 0.75) {
+hit = true;
+toast(fortunes[Math.floor(Math.random() * fortunes.length)]);
+if (!greenCow) {
+greenCow = true;
+targets.forEach(t => { if (t.userData.type === 'cow') t.userData.mesh.material.color.setHex(0x50fa7b); });
+}
+}
+for (let j = saucers.length - 1; j >= 0 && !hit; j--) {
+const s = saucers[j];
+if (b.position.distanceTo(s.position) < 2.2) {
+hit = true; s.userData.hp--;
+if (s.userData.hp <= 0) {
+if (s.userData.target && s.userData.target.userData.by === s) {
+s.userData.target.userData.by = null;
+s.userData.target.userData.fall = true;
+}
+score += 250; scene.remove(s); saucers.splice(j, 1);
+}
+}
+}
+if (hit || b.userData.life <= 0) { scene.remove(b); lasers.splice(i, 1); }
+}
+const alive = targets.filter(t => t.userData.ok).length;
+wEl.textContent = wave; sEl.textContent = score; vEl.textContent = alive;
+bEl.textContent = fT > 0 ? 'TIME FREEZE' : (rT > 0 ? 'RAPID-FIRE' : 'Standard');
+if (alive === 0) {
+run = false;
+ui.querySelector('h1').textContent = 'Pasture Abducted!';
+ui.querySelector('p').innerHTML = Wave ${wave} | Final Score: ${score};
+document.getElementById('btn').textContent = 'Play Again';
+ui.style.display = 'flex';
+}
+}
+ren.render(scene, cam);
+});
+addEventListener('resize', () => {
+cam.aspect = innerWidth / innerHeight;
+cam.updateProjectionMatrix();
+ren.setSize(innerWidth, innerHeight);
+});
+
+
+
+<FollowUp>
+Once you paste that into GitHub or CodePen on your Quest browser and test it out, let me know:
+* **If it loaded cleanly** on VIVERSE
+* **Any tweaks** you want to add (like sound effects, custom music, or tougher saucer waves)
+</FollowUp>
+Just send me the code without it being in a box because it keeps haffing it up So it was just easier if you just put it as a text message, Can you do that
+4:52 PM
+Here is the complete code as plain text without a code box, with working Three.js r160 CDN links so you can select and copy it all in one piece on your Quest browser:
+Alien Abduction: Cow & Crystal Rescue
+
+*{box-sizing:border-box;margin:0;padding:0;user-select:none}
+body{overflow:hidden;background:#070510;font-family:sans-serif;color:#f5e6c8}
+#hud{position:fixed;top:14px;left:14px;right:14px;display:flex;justify-content:space-between;pointer-events:none;z-index:10}
+.box{background:rgba(12,10,22,.85);border:1px solid #d4af37;border-radius:8px;padding:8px 14px;font-size:14px;font-weight:bold}
+.box span{color:#50fa7b}
+#msg{position:fixed;bottom:75px;left:50%;transform:translateX(-50%);background:rgba(18,12,28,.95);border:2px solid #d4af37;color:#ffd700;padding:12px 20px;border-radius:8px;font-size:15px;text-align:center;max-width:90%;display:none;z-index:15}
+#ui{position:fixed;inset:0;background:rgba(8,6,18,.95);display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;padding:20px;z-index:20}
+#ui h1{font-size:26px;color:#d4af37;margin-bottom:10px}
+#ui p{max-width:460px;font-size:14px;line-height:1.5;color:#d8d0e5;margin-bottom:18px}
+#btn{background:linear-gradient(135deg,#d4af37,#9c1f35);color:#fff;border:0;padding:12px 28px;font-size:17px;font-weight:bold;border-radius:8px;cursor:pointer}
+#aim{position:fixed;top:50%;left:50%;width:20px;height:20px;transform:translate(-50%,-50%);border:2px solid #50fa7b;border-radius:50%;pointer-events:none;z-index:9}
+
+
+{"imports":{"three":"unpkg.com","three/addons/":"unpkg.com"}}
+
+
+
+
+Wave: 1 | Score: 0 | Saved: 8
+Blaster: Standard
+
+
+
+
+Alien Abduction: Cow & Crystal Rescue
+Blast saucers before their beams steal your cows and crystals. Green crystals trigger Rapid-Fire; smoky quartz freezes saucers. Shoot the gold Eye of Horus on the right rail for a fortune!
+Defend the Pasture
+
+
+import * as THREE from 'three';
+import { VRButton } from 'three/addons/webxr/VRButton.js';
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x06040e);
+scene.fog = new THREE.FogExp2(0x090616, 0.018);
+const cam = new THREE.PerspectiveCamera(65, innerWidth / innerHeight, 0.1, 200);
+const rig = new THREE.Group();
+rig.position.set(0, 2.2, 11);
+rig.add(cam);
+scene.add(rig);
+const ren = new THREE.WebGLRenderer({ antialias: true });
+ren.setSize(innerWidth, innerHeight);
+ren.setPixelRatio(Math.min(devicePixelRatio, 2));
+ren.xr.enabled = true;
+document.body.appendChild(ren.domElement);
+if ('xr' in navigator) {
+navigator.xr.isSessionSupported('immersive-vr').then(ok => {
+if (ok) document.body.appendChild(VRButton.createButton(ren));
+}).catch(() => {});
+}
+scene.add(new THREE.AmbientLight(0x3a2a5e, 1.5));
+const moon = new THREE.DirectionalLight(0x8be9fd, 1.2);
+moon.position.set(-15, 25, -20);
+scene.add(moon);
+const stars = new Float32Array(1500);
+for (let i = 0; i < 1500; i += 3) {
+stars[i] = (Math.random() - 0.5) * 150;
+stars[i + 1] = Math.random() * 65 + 8;
+stars[i + 2] = (Math.random() - 0.5) * 150;
+}
+const sGeo = new THREE.BufferGeometry();
+sGeo.setAttribute('position', new THREE.BufferAttribute(stars, 3));
+scene.add(new THREE.Points(sGeo, new THREE.PointsMaterial({ color: 0xffffff, size: 0.35 })));
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(120, 120), new THREE.MeshStandardMaterial({ color: 0x0d1b14 }));
+ground.rotation.x = -Math.PI / 2;
+scene.add(ground);
+const pMat = new THREE.MeshStandardMaterial({ color: 0x2b1d16 });
+const floor = new THREE.Mesh(new THREE.BoxGeometry(10, 0.6, 5), pMat);
+floor.position.set(0, 0.3, 11.5);
+const rail = new THREE.Mesh(new THREE.BoxGeometry(10, 0.15, 0.2), pMat);
+rail.position.set(0, 1.35, 9.1);
+scene.add(floor, rail);
+const eye = new THREE.Mesh(
+new THREE.OctahedronGeometry(0.38, 0),
+new THREE.MeshStandardMaterial({ color: 0xd4af37, emissive: 0xd4af37, emissiveIntensity: 0.85 })
+);
+eye.position.set(4.1, 1.9, 9.1);
+scene.add(eye);
+const fortunes = [
+"Cosmic Truth: Stop second-guessing what your gut already confirmed.",
+"Shadow Check: What you avoid right now holds your next breakthrough.",
+"Astral Note: Protect your energy—not everyone belongs in your orbit.",
+"Oracle Flash: Big shift incoming. Clear the clutter before it lands."
+];
+const targets = [], saucers = [], lasers = [];
+function addCow(x, z) {
+const g = new THREE.Group();
+const m = new THREE.MeshStandardMaterial({ color: 0xf5f5f5 });
+const body = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.9, 0.8), m);
+body.position.y = 0.85;
+const head = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.55, 0.55), m);
+head.position.set(0.85, 1.15, 0);
+g.add(body, head);
+g.position.set(x, 0, z);
+g.userData = { type: 'cow', by: null, fall: false, ok: true, mesh: body };
+scene.add(g);
+targets.push(g);
+}
+function addCrystal(x, z, kind) {
+const col = kind === 'tourmaline' ? 0x50fa7b : 0x9b7ede;
+const g = new THREE.Group();
+for (let i = 0; i < 3; i++) {
+const c = new THREE.Mesh(
+new THREE.ConeGeometry(0.3, 1.4, 5),
+new THREE.MeshStandardMaterial({ color: col, emissive: col, emissiveIntensity: 0.7 })
+);
+c.position.set((i - 1) * 0.25, 0.7, 0);
+g.add(c);
+}
+g.position.set(x, 0, z);
+g.userData = { type: 'crystal', kind, by: null, fall: false, ok: true };
+scene.add(g);
+targets.push(g);
+}
+function resetField() {
+targets.forEach(t => scene.remove(t));
+targets.length = 0;
+addCow(-6.5, -2); addCow(-2.5, -6); addCow(3.2, -5); addCow(7.0, -1.5);
+addCrystal(-5.0, 2.5, 'tourmaline'); addCrystal(5.2, 2.2, 'tourmaline');
+addCrystal(-1.8, -1.0, 'smoky'); addCrystal(2.0, 1.2, 'smoky');
+}
+function spawnSaucer() {
+const open = targets.filter(t => t.userData.ok && !t.userData.by && !t.userData.fall);
+if (!open.length) return;
+const target = open[Math.floor(Math.random() * open.length)];
+const s = new THREE.Group();
+s.add(new THREE.Mesh(
+new THREE.CylinderGeometry(1.1, 2.1, 0.55, 16),
+new THREE.MeshStandardMaterial({ color: 0x8892b0, metalness: 0.8, roughness: 0.2 })
+));
+const beam = new THREE.Mesh(
+new THREE.CylinderGeometry(0.45, 1.5, 8.5, 12, 1, true),
+new THREE.MeshBasicMaterial({ color: 0x50fa7b, transparent: true, opacity: 0.25, side: THREE.DoubleSide })
+);
+beam.position.y = -4.4;
+beam.visible = false;
+s.add(beam);
+s.position.set(Math.random() > 0.5 ? 22 : -22, 8.5, target.position.z);
+s.userData = { target, beam, hp: wave >= 3 ? 2 : 1, mode: 'move', spd: 5.5 + wave * 0.75 };
+scene.add(s);
+saucers.push(s);
+}
+const gun = new THREE.Mesh(
+new THREE.CylinderGeometry(0.06, 0.09, 0.55, 10),
+new THREE.MeshStandardMaterial({ color: 0xd4af37 })
+);
+gun.rotation.x = Math.PI / 2;
+gun.position.set(0.32, -0.28, -0.55);
+cam.add(gun);
+const c1 = ren.xr.getController(0), c2 = ren.xr.getController(1);
+c1.addEventListener('selectstart', () => fireVR(c1));
+c2.addEventListener('selectstart', () => fireVR(c2));
+rig.add(c1, c2);
+let run = false, score = 0, wave = 1, wT = 0, sT = 0, rT = 0, fT = 0, last = 0, greenCow = false;
+const wEl = document.getElementById('w'), sEl = document.getElementById('s'), vEl = document.getElementById('v');
+const bEl = document.getElementById('b'), msgEl = document.getElementById('msg'), ui = document.getElementById('ui');
+function toast(txt) {
+msgEl.textContent = txt;
+msgEl.style.display = 'block';
+clearTimeout(msgEl._t);
+msgEl._t = setTimeout(() => msgEl.style.display = 'none', 4000);
+}
+function shoot(orig, dir) {
+const now = performance.now();
+if (now - last < (rT > 0 ? 110 : 260)) return;
+last = now;
+const b = new THREE.Mesh(
+new THREE.SphereGeometry(0.18, 8, 8),
+new THREE.MeshBasicMaterial({ color: rT > 0 ? 0x50fa7b : 0xff5555 })
+);
+b.position.copy(orig);
+b.userData = { vel: dir.clone().normalize().multiplyScalar(55), life: 1.6 };
+scene.add(b);
+lasers.push(b);
+}
+function fireVR(c) {
+if (!run) return;
+const o = new THREE.Vector3(), d = new THREE.Vector3(0, 0, -1);
+c.getWorldPosition(o);
+d.applyQuaternion(c.getWorldQuaternion(new THREE.Quaternion()));
+shoot(o, d);
+}
+let yaw = 0, pitch = -0.1, drag = false, px = 0, py = 0;
+addEventListener('pointerdown', e => {
+if (!run || ren.xr.isPresenting) return;
+drag = true; px = e.clientX; py = e.clientY;
+const ray = new THREE.Raycaster();
+ray.setFromCamera(new THREE.Vector2((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1), cam);
+const o = new THREE.Vector3();
+gun.getWorldPosition(o);
+shoot(o, ray.ray.direction);
+});
+addEventListener('pointermove', e => {
+if (!run || !drag || ren.xr.isPresenting) return;
+yaw = Math.max(-1.1, Math.min(1.1, yaw - (e.clientX - px) * 0.004));
+pitch = Math.max(-0.55, Math.min(0.65, pitch - (e.clientY - py) * 0.004));
+cam.rotation.order = 'YXZ';
+cam.rotation.y = yaw;
+cam.rotation.x = pitch;
+px = e.clientX; py = e.clientY;
+});
+addEventListener('pointerup', () => drag = false);
+document.getElementById('btn').addEventListener('click', () => {
+score = 0; wave = 1; wT = 0; sT = 1; rT = 0; fT = 0;
+saucers.forEach(s => scene.remove(s));
+saucers.length = 0;
+resetField();
+ui.style.display = 'none';
+run = true;
+});
+const clk = new THREE.Clock();
+ren.setAnimationLoop(() => {
+const dt = Math.min(clk.getDelta(), 0.05);
+eye.rotation.y += dt * 1.5;
+if (run) {
+wT += dt;
+if (wT >= 30) { wT = 0; wave++; }
+if (rT > 0) rT = Math.max(0, rT - dt);
+if (fT > 0) fT = Math.max(0, fT - dt);
+sT -= dt;
+if (sT <= 0) { spawnSaucer(); sT = Math.max(1.3, 3.4 - wave * 0.3); }
+const ts = fT > 0 ? 0.15 : 1;
+for (let i = saucers.length - 1; i >= 0; i--) {
+const s = saucers[i], d = s.userData, t = d.target;
+s.rotation.y += dt * 2.5 * ts;
+if (!t || !t.userData.ok) { scene.remove(s); saucers.splice(i, 1); continue; }
+if (d.mode === 'move') {
+const dx = t.position.x - s.position.x;
+if (Math.abs(dx) > 0.2) s.position.x += Math.sign(dx) * d.spd * dt * ts;
+else { s.position.x = t.position.x; d.mode = 'beam'; d.beam.visible = true; t.userData.by = s; }
+} else {
+t.position.y += (1.6 + wave * 0.25) * dt * ts;
+if (t.position.y >= s.position.y - 0.8) {
+t.userData.ok = false; t.visible = false;
+scene.remove(s); saucers.splice(i, 1);
+}
+}
+}
+targets.forEach(t => {
+if (t.userData.fall && t.userData.ok) {
+t.position.y = Math.max(0, t.position.y - 5.5 * dt);
+if (t.position.y === 0) {
+t.userData.fall = false;
+score += 100;
+if (t.userData.type === 'crystal') {
+if (t.userData.kind === 'tourmaline') { rT = 8; toast('Green Tourmaline Saved: Rapid-Fire!'); }
+else { fT = 6; toast('Smoky Quartz Saved: Time Freeze!'); }
+}
+}
+}
+});
+for (let i = lasers.length - 1; i >= 0; i--) {
+const b = lasers[i];
+b.position.addScaledVector(b.userData.vel, dt);
+b.userData.life -= dt;
+let hit = false;
+if (b.position.distanceTo(eye.position) < 0.75) {
+hit = true;
+toast(fortunes[Math.floor(Math.random() * fortunes.length)]);
+if (!greenCow) {
+greenCow = true;
+targets.forEach(t => { if (t.userData.type === 'cow') t.userData.mesh.material.color.setHex(0x50fa7b); });
+}
+}
+for (let j = saucers.length - 1; j >= 0 && !hit; j--) {
+const s = saucers[j];
+if (b.position.distanceTo(s.position) < 2.2) {
+hit = true; s.userData.hp--;
+if (s.userData.hp <= 0) {
+if (s.userData.target && s.userData.target.userData.by === s) {
+s.userData.target.userData.by = null;
+s.userData.target.userData.fall = true;
+}
+score += 250; scene.remove(s); saucers.splice(j, 1);
+}
+}
+}
+if (hit || b.userData.life <= 0) { scene.remove(b); lasers.splice(i, 1); }
+}
+const alive = targets.filter(t => t.userData.ok).length;
+wEl.textContent = wave; sEl.textContent = score; vEl.textContent = alive;
+bEl.textContent = fT > 0 ? 'TIME FREEZE' : (rT > 0 ? 'RAPID-FIRE' : 'Standard');
+if (alive === 0) {
+run = false;
+ui.querySelector('h1').textContent = 'Pasture Abducted!';
+ui.querySelector('p').innerHTML = Wave ${wave} | Final Score: ${score};
+document.getElementById('btn').textContent = 'Play Again';
+ui.style.display = 'flex';
+}
+}
+ren.render(scene, cam);
+});
+addEventListener('resize', () => {
+cam.aspect = innerWidth / innerHeight;
+cam.updateProjectionMatrix();
+ren.setSize(innerWidth, innerHeight);
+});html
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<title>Alien Abduction: Cow & Crystal Rescue</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0;user-select:none}
+body{overflow:hidden;background:#070510;font-family:sans-serif;color:#f5e6c8}
+#hud{position:fixed;top:14px;left:14px;right:14px;display:flex;justify-content:space-between;pointer-events:none;z-index:10}
+.box{background:rgba(12,10,22,.85);border:1px solid #d4af37;border-radius:8px;padding:8px 14px;font-size:14px;font-weight:bold}
+.box span{color:#50fa7b}
+#msg{position:fixed;bottom:75px;left:50%;transform:translateX(-50%);background:rgba(18,12,28,.95);border:2px solid #d4af37;color:#ffd700;padding:12px 20px;border-radius:8px;font-size:15px;text-align:center;max-width:90%;display:none;z-index:15}
+#ui{position:fixed;inset:0;background:rgba(8,6,18,.95);display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;padding:20px;z-index:20}
+#ui h1{font-size:26px;color:#d4af37;margin-bottom:10px}
+#ui p{max-width:460px;font-size:14px;line-height:1.5;color:#d8d0e5;margin-bottom:18px}
+#btn{background:linear-gradient(135deg,#d4af37,#9c1f35);color:#fff;border:0;padding:12px 28px;font-size:17px;font-weight:bold;border-radius:8px;cursor:pointer}
+#aim{position:fixed;top:50%;left:50%;width:20px;height:20px;transform:translate(-50%,-50%);border:2px solid #50fa7b;border-radius:50%;pointer-events:none;z-index:9}
+</style>
+<script type="importmap">
+{"imports":{"three":"https://unpkg.com","three/addons/":"https://unpkg.com"}}
+</script>
+</head>
+<body>
+<div id="hud">
+<div class="box">Wave: <span id="w">1</span> | Score: <span id="s">0</span> | Saved: <span id="v">8</span></div>
+<div class="box">Blaster: <span id="b">Standard</span></div>
+</div>
+<div id="aim"></div>
+<div id="msg"></div>
+<div id="ui">
+<h1>Alien Abduction: Cow & Crystal Rescue</h1>
+<p>Blast saucers before their beams steal your cows and crystals. Green crystals trigger Rapid-Fire; smoky quartz freezes saucers. Shoot the gold Eye of Horus on the right rail for a fortune!</p>
+<button id="btn">Defend the Pasture</button>
+</div>
+<script type="module">
+import * as THREE from 'three';
+import { VRButton } from 'three/addons/webxr/VRButton.js';
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x06040e);
+scene.fog = new THREE.FogExp2(0x090616, 0.018);
+
+const cam = new THREE.PerspectiveCamera(65, innerWidth / innerHeight, 0.1, 200);
+const rig = new THREE.Group();
+rig.position.set(0, 2.2, 11);
+rig.add(cam);
+scene.add(rig);
+
+const ren = new THREE.WebGLRenderer({ antialias: true });
+ren.setSize(innerWidth, innerHeight);
+ren.setPixelRatio(Math.min(devicePixelRatio, 2));
+ren.xr.enabled = true;
+document.body.appendChild(ren.domElement);
+
+if ('xr' in navigator) {
+  navigator.xr.isSessionSupported('immersive-vr').then(ok => {
+    if (ok) document.body.appendChild(VRButton.createButton(ren));
+  }).catch(() => {});
+}
+
+scene.add(new THREE.AmbientLight(0x3a2a5e, 1.5));
+const moon = new THREE.DirectionalLight(0x8be9fd, 1.2);
+moon.position.set(-15, 25, -20);
+scene.add(moon);
+
+const stars = new Float32Array(1500);
+for (let i = 0; i < 1500; i += 3) {
+  stars[i] = (Math.random() - 0.5) * 150;
+  stars[i + 1] = Math.random() * 65 + 8;
+  stars[i + 2] = (Math.random() - 0.5) * 150;
+}
+const sGeo = new THREE.BufferGeometry();
+sGeo.setAttribute('position', new THREE.BufferAttribute(stars, 3));
+scene.add(new THREE.Points(sGeo, new THREE.PointsMaterial({ color: 0xffffff, size: 0.35 })));
+
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(120, 120), new THREE.MeshStandardMaterial({ color: 0x0d1b14 }));
+ground.rotation.x = -Math.PI / 2;
+scene.add(ground);
+
+const pMat = new THREE.MeshStandardMaterial({ color: 0x2b1d16 });
+const floor = new THREE.Mesh(new THREE.BoxGeometry(10, 0.6, 5), pMat);
+floor.position.set(0, 0.3, 11.5);
+const rail = new THREE.Mesh(new THREE.BoxGeometry(10, 0.15, 0.2), pMat);
+rail.position.set(0, 1.35, 9.1);
+scene.add(floor, rail);
+
+const eye = new THREE.Mesh(
+  new THREE.OctahedronGeometry(0.38, 0),
+  new THREE.MeshStandardMaterial({ color: 0xd4af37, emissive: 0xd4af37, emissiveIntensity: 0.85 })
+);
+eye.position.set(4.1, 1.9, 9.1);
+scene.add(eye);
+
+const fortunes = [
+  "Cosmic Truth: Stop second-guessing what your gut already confirmed.",
+  "Shadow Check: What you avoid right now holds your next breakthrough.",
+  "Astral Note: Protect your energy—not everyone belongs in your orbit.",
+  "Oracle Flash: Big shift incoming. Clear the clutter before it lands."
+];
+
+const targets = [], saucers = [], lasers = [];
+
+function addCow(x, z) {
+  const g = new THREE.Group();
+  const m = new THREE.MeshStandardMaterial({ color: 0xf5f5f5 });
+  const body = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.9, 0.8), m);
+  body.position.y = 0.85;
+  const head = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.55, 0.55), m);
+  head.position.set(0.85, 1.15, 0);
+  g.add(body, head);
+  g.position.set(x, 0, z);
+  g.userData = { type: 'cow', by: null, fall: false, ok: true, mesh: body };
+  scene.add(g);
+  targets.push(g);
+}
+
+function addCrystal(x, z, kind) {
+  const col = kind === 'tourmaline' ? 0x50fa7b : 0x9b7ede;
+  const g = new THREE.Group();
+  for (let i = 0; i < 3; i++) {
+    const c = new THREE.Mesh(
+      new THREE.ConeGeometry(0.3, 1.4, 5),
+      new THREE.MeshStandardMaterial({ color: col, emissive: col, emissiveIntensity: 0.7 })
+    );
+    c.position.set((i - 1) * 0.25, 0.7, 0);
+    g.add(c);
+  }
+  g.position.set(x, 0, z);
+  g.userData = { type: 'crystal', kind, by: null, fall: false, ok: true };
+  scene.add(g);
+  targets.push(g);
+}
+
+function resetField() {
+  targets.forEach(t => scene.remove(t));
+  targets.length = 0;
+  addCow(-6.5, -2); addCow(-2.5, -6); addCow(3.2, -5); addCow(7.0, -1.5);
+  addCrystal(-5.0, 2.5, 'tourmaline'); addCrystal(5.2, 2.2, 'tourmaline');
+  addCrystal(-1.8, -1.0, 'smoky'); addCrystal(2.0, 1.2, 'smoky');
+}
+
+function spawnSaucer() {
+  const open = targets.filter(t => t.userData.ok && !t.userData.by && !t.userData.fall);
+  if (!open.length) return;
+  const target = open[Math.floor(Math.random() * open.length)];
+  const s = new THREE.Group();
+  s.add(new THREE.Mesh(
+    new THREE.CylinderGeometry(1.1, 2.1, 0.55, 16),
+    new THREE.MeshStandardMaterial({ color: 0x8892b0, metalness: 0.8, roughness: 0.2 })
+  ));
+  const beam = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.45, 1.5, 8.5, 12, 1, true),
+    new THREE.MeshBasicMaterial({ color: 0x50fa7b, transparent: true, opacity: 0.25, side: THREE.DoubleSide })
+  );
+  beam.position.y = -4.4;
+  beam.visible = false;
+  s.add(beam);
+  s.position.set(Math.random() > 0.5 ? 22 : -22, 8.5, target.position.z);
+  s.userData = { target, beam, hp: wave >= 3 ? 2 : 1, mode: 'move', spd: 5.5 + wave * 0.75 };
+  scene.add(s);
+  saucers.push(s);
+}
+
+const gun = new THREE.Mesh(
+  new THREE.CylinderGeometry(0.06, 0.09, 0.55, 10),
+  new THREE.MeshStandardMaterial({ color: 0xd4af37 })
+);
+gun.rotation.x = Math.PI / 2;
+gun.position.set(0.32, -0.28, -0.55);
+cam.add(gun);
+
+const c1 = ren.xr.getController(0), c2 = ren.xr.getController(1);
+c1.addEventListener('selectstart', () => fireVR(c1));
+c2.addEventListener('selectstart', () => fireVR(c2));
+rig.add(c1, c2);
+
+let run = false, score = 0, wave = 1, wT = 0, sT = 0, rT = 0, fT = 0, last = 0, greenCow = false;
+const wEl = document.getElementById('w'), sEl = document.getElementById('s'), vEl = document.getElementById('v');
+const bEl = document.getElementById('b'), msgEl = document.getElementById('msg'), ui = document.getElementById('ui');
+
+function toast(txt) {
+  msgEl.textContent = txt;
+  msgEl.style.display = 'block';
+  clearTimeout(msgEl._t);
+  msgEl._t = setTimeout(() => msgEl.style.display = 'none', 4000);
+}
+
+function shoot(orig, dir) {
+  const now = performance.now();
+  if (now - last < (rT > 0 ? 110 : 260)) return;
+  last = now;
+  const b = new THREE.Mesh(
+    new THREE.SphereGeometry(0.18, 8, 8),
+    new THREE.MeshBasicMaterial({ color: rT > 0 ? 0x50fa7b : 0xff5555 })
+  );
+  b.position.copy(orig);
+  b.userData = { vel: dir.clone().normalize().multiplyScalar(55), life: 1.6 };
+  scene.add(b);
+  lasers.push(b);
+}
+
+function fireVR(c) {
+  if (!run) return;
+  const o = new THREE.Vector3(), d = new THREE.Vector3(0, 0, -1);
+  c.getWorldPosition(o);
+  d.applyQuaternion(c.getWorldQuaternion(new THREE.Quaternion()));
+  shoot(o, d);
+}
+
+let yaw = 0, pitch = -0.1, drag = false, px = 0, py = 0;
+addEventListener('pointerdown', e => {
+  if (!run || ren.xr.isPresenting) return;
+  drag = true; px = e.clientX; py = e.clientY;
+  const ray = new THREE.Raycaster();
+  ray.setFromCamera(new THREE.Vector2((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1), cam);
+  const o = new THREE.Vector3();
+  gun.getWorldPosition(o);
+  shoot(o, ray.ray.direction);
+});
+addEventListener('pointermove', e => {
+  if (!run || !drag || ren.xr.isPresenting) return;
+  yaw = Math.max(-1.1, Math.min(1.1, yaw - (e.clientX - px) * 0.004));
+  pitch = Math.max(-0.55, Math.min(0.65, pitch - (e.clientY - py) * 0.004));
+  cam.rotation.order = 'YXZ';
+  cam.rotation.y = yaw;
+  cam.rotation.x = pitch;
+  px = e.clientX; py = e.clientY;
+});
+addEventListener('pointerup', () => drag = false);
+
+document.getElementById('btn').addEventListener('click', () => {
+  score = 0; wave = 1; wT = 0; sT = 1; rT = 0; fT = 0;
+  saucers.forEach(s => scene.remove(s));
+  saucers.length = 0;
+  resetField();
+  ui.style.display = 'none';
+  run = true;
+});
+
+const clk = new THREE.Clock();
+ren.setAnimationLoop(() => {
+  const dt = Math.min(clk.getDelta(), 0.05);
+  eye.rotation.y += dt * 1.5;
+
+  if (run) {
+    wT += dt;
+    if (wT >= 30) { wT = 0; wave++; }
+    if (rT > 0) rT = Math.max(0, rT - dt);
+    if (fT > 0) fT = Math.max(0, fT - dt);
+    sT -= dt;
+    if (sT <= 0) { spawnSaucer(); sT = Math.max(1.3, 3.4 - wave * 0.3); }
+
+    const ts = fT > 0 ? 0.15 : 1;
+Use code with caution.
+for (let i = saucers.length - 1; i >= 0; i--) {
+const s = saucers[i], d = s.userData, t = d.target;
+s.rotation.y += dt * 2.5 * ts;
+if (!t || !t.userData.ok) { scene.remove(s); saucers.splice(i, 1); continue; }
+if (d.mode === 'move') {
+const dx = t.position.x - s.position.x;
+if (Math.abs(dx) > 0.2) s.position.x += Math.sign(dx) * d.spd * dt * ts;
+else { s.position.x = t.position.x; d.mode = 'beam'; d.beam.visible = true; t.userData.by = s; }
+} else {
+t.position.y += (1.6 + wave * 0.25) * dt * ts;
+if (t.position.y >= s.position.y - 0.8) {
+t.userData.ok = false; t.visible = false;
+scene.remove(s); saucers.splice(i, 1);
+}
+}
+}
+targets.forEach(t => {
+if (t.userData.fall && t.userData.ok) {
+t.position.y = Math.max(0, t.position.y - 5.5 * dt);
+if (t.position.y === 0) {
+t.userData.fall = false;
+score += 100;
+if (t.userData.type === 'crystal') {
+if (t.userData.kind === 'tourmaline') { rT = 8; toast('Green Tourmaline Saved: Rapid-Fire!'); }
+else { fT = 6; toast('Smoky Quartz Saved: Time Freeze!'); }
+}
+}
+}
+});
+for (let i = lasers.length - 1; i >= 0; i--) {
+const b = lasers[i];
+b.position.addScaledVector(b.userData.vel, dt);
+b.userData.life -= dt;
+let hit = false;
+if (b.position.distanceTo(eye.position) < 0.75) {
+hit = true;
+toast(fortunes[Math.floor(Math.random() * fortunes.length)]);
+if (!greenCow) {
+greenCow = true;
+targets.forEach(t => { if (t.userData.type === 'cow') t.userData.mesh.material.color.setHex(0x50fa7b); });
+}
+}
+for (let j = saucers.length - 1; j >= 0 && !hit; j--) {
+const s = saucers[j];
+if (b.position.distanceTo(s.position) < 2.2) {
+hit = true; s.userData.hp--;
+if (s.userData.hp <= 0) {
+if (s.userData.target && s.userData.target.userData.by === s) {
+s.userData.target.userData.by = null;
+s.userData.target.userData.fall = true;
+}
+score += 250; scene.remove(s); saucers.splice(j, 1);
+}
+}
+}
+if (hit || b.userData.life <= 0) { scene.remove(b); lasers.splice(i, 1); }
+}
+const alive = targets.filter(t => t.userData.ok).length;
+wEl.textContent = wave; sEl.textContent = score; vEl.textContent = alive;
+bEl.textContent = fT > 0 ? 'TIME FREEZE' : (rT > 0 ? 'RAPID-FIRE' : 'Standard');
+if (alive === 0) {
+run = false;
+ui.querySelector('h1').textContent = 'Pasture Abducted!';
+ui.querySelector('p').innerHTML = Wave ${wave} | Final Score: ${score};
+document.getElementById('btn').textContent = 'Play Again';
+ui.style.display = 'flex';
+}
+}
+ren.render(scene, cam);
+});
+addEventListener('resize', () => {
+cam.aspect = innerWidth / innerHeight;
+cam.updateProjectionMatrix();
+ren.setSize(innerWidth, innerHeight);
+});
+
+
+
+<FollowUp>
+Once you paste that into GitHub or CodePen on your Quest browser and test it out, let me know:
+* **If it loaded cleanly** on VIVERSE
+* **Any tweaks** you want to add (like sound effects, custom music, or tougher saucer waves)
+</FollowUp>
+Just send me the code without it being in a box because it keeps haffing it up So it was just easier if you just put it as a text message, Can you do that
+4:52 PM
+Here is the complete code as plain text without a code box, with working Three.js r160 CDN links so you can select and copy it all in one piece on your Quest browser:
+Alien Abduction: Cow & Crystal Rescue
+
+*{box-sizing:border-box;margin:0;padding:0;user-select:none}
+body{overflow:hidden;background:#070510;font-family:sans-serif;color:#f5e6c8}
+#hud{position:fixed;top:14px;left:14px;right:14px;display:flex;justify-content:space-between;pointer-events:none;z-index:10}
+.box{background:rgba(12,10,22,.85);border:1px solid #d4af37;border-radius:8px;padding:8px 14px;font-size:14px;font-weight:bold}
+.box span{color:#50fa7b}
+#msg{position:fixed;bottom:75px;left:50%;transform:translateX(-50%);background:rgba(18,12,28,.95);border:2px solid #d4af37;color:#ffd700;padding:12px 20px;border-radius:8px;font-size:15px;text-align:center;max-width:90%;display:none;z-index:15}
+#ui{position:fixed;inset:0;background:rgba(8,6,18,.95);display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;padding:20px;z-index:20}
+#ui h1{font-size:26px;color:#d4af37;margin-bottom:10px}
+#ui p{max-width:460px;font-size:14px;line-height:1.5;color:#d8d0e5;margin-bottom:18px}
+#btn{background:linear-gradient(135deg,#d4af37,#9c1f35);color:#fff;border:0;padding:12px 28px;font-size:17px;font-weight:bold;border-radius:8px;cursor:pointer}
+#aim{position:fixed;top:50%;left:50%;width:20px;height:20px;transform:translate(-50%,-50%);border:2px solid #50fa7b;border-radius:50%;pointer-events:none;z-index:9}
+
+
+{"imports":{"three":"unpkg.com","three/addons/":"unpkg.com"}}
+
+
+
+
+Wave: 1 | Score: 0 | Saved: 8
+Blaster: Standard
+
+
+
+
+Alien Abduction: Cow & Crystal Rescue
+Blast saucers before their beams steal your cows and crystals. Green crystals trigger Rapid-Fire; smoky quartz freezes saucers. Shoot the gold Eye of Horus on the right rail for a fortune!
+Defend the Pasture
+
+
+import * as THREE from 'three';
+import { VRButton } from 'three/addons/webxr/VRButton.js';
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x06040e);
+scene.fog = new THREE.FogExp2(0x090616, 0.018);
+const cam = new THREE.PerspectiveCamera(65, innerWidth / innerHeight, 0.1, 200);
+const rig = new THREE.Group();
+rig.position.set(0, 2.2, 11);
+rig.add(cam);
+scene.add(rig);
+const ren = new THREE.WebGLRenderer({ antialias: true });
+ren.setSize(innerWidth, innerHeight);
+ren.setPixelRatio(Math.min(devicePixelRatio, 2));
+ren.xr.enabled = true;
+document.body.appendChild(ren.domElement);
+if ('xr' in navigator) {
+navigator.xr.isSessionSupported('immersive-vr').then(ok => {
+if (ok) document.body.appendChild(VRButton.createButton(ren));
+}).catch(() => {});
+}
+scene.add(new THREE.AmbientLight(0x3a2a5e, 1.5));
+const moon = new THREE.DirectionalLight(0x8be9fd, 1.2);
+moon.position.set(-15, 25, -20);
+scene.add(moon);
+const stars = new Float32Array(1500);
+for (let i = 0; i < 1500; i += 3) {
+stars[i] = (Math.random() - 0.5) * 150;
+stars[i + 1] = Math.random() * 65 + 8;
+stars[i + 2] = (Math.random() - 0.5) * 150;
+}
+const sGeo = new THREE.BufferGeometry();
+sGeo.setAttribute('position', new THREE.BufferAttribute(stars, 3));
+scene.add(new THREE.Points(sGeo, new THREE.PointsMaterial({ color: 0xffffff, size: 0.35 })));
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(120, 120), new THREE.MeshStandardMaterial({ color: 0x0d1b14 }));
+ground.rotation.x = -Math.PI / 2;
+scene.add(ground);
+const pMat = new THREE.MeshStandardMaterial({ color: 0x2b1d16 });
+const floor = new THREE.Mesh(new THREE.BoxGeometry(10, 0.6, 5), pMat);
+floor.position.set(0, 0.3, 11.5);
+const rail = new THREE.Mesh(new THREE.BoxGeometry(10, 0.15, 0.2), pMat);
+rail.position.set(0, 1.35, 9.1);
+scene.add(floor, rail);
+const eye = new THREE.Mesh(
+new THREE.OctahedronGeometry(0.38, 0),
+new THREE.MeshStandardMaterial({ color: 0xd4af37, emissive: 0xd4af37, emissiveIntensity: 0.85 })
+);
+eye.position.set(4.1, 1.9, 9.1);
+scene.add(eye);
+const fortunes = [
+"Cosmic Truth: Stop second-guessing what your gut already confirmed.",
+"Shadow Check: What you avoid right now holds your next breakthrough.",
+"Astral Note: Protect your energy—not everyone belongs in your orbit.",
+"Oracle Flash: Big shift incoming. Clear the clutter before it lands."
+];
+const targets = [], saucers = [], lasers = [];
+function addCow(x, z) {
+const g = new THREE.Group();
+const m = new THREE.MeshStandardMaterial({ color: 0xf5f5f5 });
+const body = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.9, 0.8), m);
+body.position.y = 0.85;
+const head = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.55, 0.55), m);
+head.position.set(0.85, 1.15, 0);
+g.add(body, head);
+g.position.set(x, 0, z);
+g.userData = { type: 'cow', by: null, fall: false, ok: true, mesh: body };
+scene.add(g);
+targets.push(g);
+}
+function addCrystal(x, z, kind) {
+const col = kind === 'tourmaline' ? 0x50fa7b : 0x9b7ede;
+const g = new THREE.Group();
+for (let i = 0; i < 3; i++) {
+const c = new THREE.Mesh(
+new THREE.ConeGeometry(0.3, 1.4, 5),
+new THREE.MeshStandardMaterial({ color: col, emissive: col, emissiveIntensity: 0.7 })
+);
+c.position.set((i - 1) * 0.25, 0.7, 0);
+g.add(c);
+}
+g.position.set(x, 0, z);
+g.userData = { type: 'crystal', kind, by: null, fall: false, ok: true };
+scene.add(g);
+targets.push(g);
+}
+function resetField() {
+targets.forEach(t => scene.remove(t));
+targets.length = 0;
+addCow(-6.5, -2); addCow(-2.5, -6); addCow(3.2, -5); addCow(7.0, -1.5);
+addCrystal(-5.0, 2.5, 'tourmaline'); addCrystal(5.2, 2.2, 'tourmaline');
+addCrystal(-1.8, -1.0, 'smoky'); addCrystal(2.0, 1.2, 'smoky');
+}
+function spawnSaucer() {
+const open = targets.filter(t => t.userData.ok && !t.userData.by && !t.userData.fall);
+if (!open.length) return;
+const target = open[Math.floor(Math.random() * open.length)];
+const s = new THREE.Group();
+s.add(new THREE.Mesh(
+new THREE.CylinderGeometry(1.1, 2.1, 0.55, 16),
+new THREE.MeshStandardMaterial({ color: 0x8892b0, metalness: 0.8, roughness: 0.2 })
+));
+const beam = new THREE.Mesh(
+new THREE.CylinderGeometry(0.45, 1.5, 8.5, 12, 1, true),
+new THREE.MeshBasicMaterial({ color: 0x50fa7b, transparent: true, opacity: 0.25, side: THREE.DoubleSide })
+);
+beam.position.y = -4.4;
+beam.visible = false;
+s.add(beam);
+s.position.set(Math.random() > 0.5 ? 22 : -22, 8.5, target.position.z);
+s.userData = { target, beam, hp: wave >= 3 ? 2 : 1, mode: 'move', spd: 5.5 + wave * 0.75 };
+scene.add(s);
+saucers.push(s);
+}
+const gun = new THREE.Mesh(
+new THREE.CylinderGeometry(0.06, 0.09, 0.55, 10),
+new THREE.MeshStandardMaterial({ color: 0xd4af37 })
+);
+gun.rotation.x = Math.PI / 2;
+gun.position.set(0.32, -0.28, -0.55);
+cam.add(gun);
+const c1 = ren.xr.getController(0), c2 = ren.xr.getController(1);
+c1.addEventListener('selectstart', () => fireVR(c1));
+c2.addEventListener('selectstart', () => fireVR(c2));
+rig.add(c1, c2);
+let run = false, score = 0, wave = 1, wT = 0, sT = 0, rT = 0, fT = 0, last = 0, greenCow = false;
+const wEl = document.getElementById('w'), sEl = document.getElementById('s'), vEl = document.getElementById('v');
+const bEl = document.getElementById('b'), msgEl = document.getElementById('msg'), ui = document.getElementById('ui');
+function toast(txt) {
+msgEl.textContent = txt;
+msgEl.style.display = 'block';
+clearTimeout(msgEl._t);
+msgEl._t = setTimeout(() => msgEl.style.display = 'none', 4000);
+}
+function shoot(orig, dir) {
+const now = performance.now();
+if (now - last < (rT > 0 ? 110 : 260)) return;
+last = now;
+const b = new THREE.Mesh(
+new THREE.SphereGeometry(0.18, 8, 8),
+new THREE.MeshBasicMaterial({ color: rT > 0 ? 0x50fa7b : 0xff5555 })
+);
+b.position.copy(orig);
+b.userData = { vel: dir.clone().normalize().multiplyScalar(55), life: 1.6 };
+scene.add(b);
+lasers.push(b);
+}
+function fireVR(c) {
+if (!run) return;
+const o = new THREE.Vector3(), d = new THREE.Vector3(0, 0, -1);
+c.getWorldPosition(o);
+d.applyQuaternion(c.getWorldQuaternion(new THREE.Quaternion()));
+shoot(o, d);
+}
+let yaw = 0, pitch = -0.1, drag = false, px = 0, py = 0;
+addEventListener('pointerdown', e => {
+if (!run || ren.xr.isPresenting) return;
+drag = true; px = e.clientX; py = e.clientY;
+const ray = new THREE.Raycaster();
+ray.setFromCamera(new THREE.Vector2((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1), cam);
+const o = new THREE.Vector3();
+gun.getWorldPosition(o);
+shoot(o, ray.ray.direction);
+});
+addEventListener('pointermove', e => {
+if (!run || !drag || ren.xr.isPresenting) return;
+yaw = Math.max(-1.1, Math.min(1.1, yaw - (e.clientX - px) * 0.004));
+pitch = Math.max(-0.55, Math.min(0.65, pitch - (e.clientY - py) * 0.004));
+cam.rotation.order = 'YXZ';
+cam.rotation.y = yaw;
+cam.rotation.x = pitch;
+px = e.clientX; py = e.clientY;
+});
+addEventListener('pointerup', () => drag = false);
+document.getElementById('btn').addEventListener('click', () => {
+score = 0; wave = 1; wT = 0; sT = 1; rT = 0; fT = 0;
+saucers.forEach(s => scene.remove(s));
+saucers.length = 0;
+resetField();
+ui.style.display = 'none';
+run = true;
+});
+const clk = new THREE.Clock();
+ren.setAnimationLoop(() => {
+const dt = Math.min(clk.getDelta(), 0.05);
+eye.rotation.y += dt * 1.5;
+if (run) {
+wT += dt;
+if (wT >= 30) { wT = 0; wave++; }
+if (rT > 0) rT = Math.max(0, rT - dt);
+if (fT > 0) fT = Math.max(0, fT - dt);
+sT -= dt;
+if (sT <= 0) { spawnSaucer(); sT = Math.max(1.3, 3.4 - wave * 0.3); }
+const ts = fT > 0 ? 0.15 : 1;
+for (let i = saucers.length - 1; i >= 0; i--) {
+const s = saucers[i], d = s.userData, t = d.target;
+s.rotation.y += dt * 2.5 * ts;
+if (!t || !t.userData.ok) { scene.remove(s); saucers.splice(i, 1); continue; }
+if (d.mode === 'move') {
+const dx = t.position.x - s.position.x;
+if (Math.abs(dx) > 0.2) s.position.x += Math.sign(dx) * d.spd * dt * ts;
+else { s.position.x = t.position.x; d.mode = 'beam'; d.beam.visible = true; t.userData.by = s; }
+} else {
+t.position.y += (1.6 + wave * 0.25) * dt * ts;
+if (t.position.y >= s.position.y - 0.8) {
+t.userData.ok = false; t.visible = false;
+scene.remove(s); saucers.splice(i, 1);
+}
+}
+}
+targets.forEach(t => {
+if (t.userData.fall && t.userData.ok) {
+t.position.y = Math.max(0, t.position.y - 5.5 * dt);
+if (t.position.y === 0) {
+t.userData.fall = false;
+score += 100;
+if (t.userData.type === 'crystal') {
+if (t.userData.kind === 'tourmaline') { rT = 8; toast('Green Tourmaline Saved: Rapid-Fire!'); }
+else { fT = 6; toast('Smoky Quartz Saved: Time Freeze!'); }
+}
+}
+}
+});
+for (let i = lasers.length - 1; i >= 0; i--) {
+const b = lasers[i];
+b.position.addScaledVector(b.userData.vel, dt);
+b.userData.life -= dt;
+let hit = false;
+if (b.position.distanceTo(eye.position) < 0.75) {
+hit = true;
+toast(fortunes[Math.floor(Math.random() * fortunes.length)]);
+if (!greenCow) {
+greenCow = true;
+targets.forEach(t => { if (t.userData.type === 'cow') t.userData.mesh.material.color.setHex(0x50fa7b); });
+}
+}
+for (let j = saucers.length - 1; j >= 0 && !hit; j--) {
+const s = saucers[j];
+if (b.position.distanceTo(s.position) < 2.2) {
+hit = true; s.userData.hp--;
+if (s.userData.hp <= 0) {
+if (s.userData.target && s.userData.target.userData.by === s) {
+s.userData.target.userData.by = null;
+s.userData.target.userData.fall = true;
+}
+score += 250; scene.remove(s); saucers.splice(j, 1);
+}
+}
+}
+if (hit || b.userData.life <= 0) { scene.remove(b); lasers.splice(i, 1); }
+}
+const alive = targets.filter(t => t.userData.ok).length;
+wEl.textContent = wave; sEl.textContent = score; vEl.textContent = alive;
+bEl.textContent = fT > 0 ? 'TIME FREEZE' : (rT > 0 ? 'RAPID-FIRE' : 'Standard');
+if (alive === 0) {
+run = false;
+ui.querySelector('h1').textContent = 'Pasture Abducted!';
+ui.querySelector('p').innerHTML = Wave ${wave} | Final Score: ${score};
+document.getElementById('btn').textContent = 'Play Again';
+ui.style.display = 'flex';
+}
+}
+ren.render(scene, cam);
+});
+addEventListener('resize', () => {
+cam.aspect = innerWidth / innerHeight;
+cam.updateProjectionMatrix();
+ren.setSize(innerWidth, innerHeight);
+});
